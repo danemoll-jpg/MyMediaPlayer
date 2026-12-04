@@ -406,3 +406,6 @@ the next round's plan.
 - **Design decision (RESOLVED 2026-10-27):** the bar is visible when the app
   first opens. Owner confirmed this is what he wants. After launch, only the
   user changes its visibility.
+- **2026-12-03:** the ⋯ menu now has a Speed submenu (0.5×–2×, current one
+  ticked) and a Fullscreen / Exit fullscreen item. Not released yet: needs an
+  APP_VERSION bump + `release.py` when the owner asks.

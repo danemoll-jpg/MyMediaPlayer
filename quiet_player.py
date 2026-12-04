@@ -557,6 +557,16 @@ class PlayerWindow(QMainWindow):
             recent.addAction("(none)").setEnabled(False)
         recent.addSeparator()
         recent.addAction("Clear list", self.clear_recent).setEnabled(bool(self._recent()))
+        m.addSeparator()
+        speed = m.addMenu(f"Speed ({fmt_speed(self.speed)})")
+        for s in SPEEDS:
+            label = fmt_speed(s) + ("  Normal\tBackspace" if s == 1.0 else "")
+            a = speed.addAction(label, lambda s=s: self.set_speed(s))
+            a.setCheckable(True)
+            a.setChecked(abs(s - self.speed) < 1e-6)
+        m.addAction("Exit fullscreen\tF / Esc" if self.isFullScreen() else "Fullscreen\tF",
+                    self.toggle_fullscreen)
+        m.addSeparator()
         m.addAction("Keyboard shortcuts…", self.show_shortcuts)
         staged = updater.staged_version() if updater.can_self_update() else None
         if staged and updater.is_newer(staged):
@@ -731,6 +741,9 @@ class PlayerWindow(QMainWindow):
         else:
             i = min(range(len(SPEEDS)), key=lambda j: abs(SPEEDS[j] - self.speed))
             new = SPEEDS[max(0, min(len(SPEEDS) - 1, i + step))]
+        self.set_speed(new)
+
+    def set_speed(self, new):
         self.speed = new
         self.mpv.speed = new
         self.indicate(f"Speed {fmt_speed(new)}", always=True)   # the bar doesn't show speed
