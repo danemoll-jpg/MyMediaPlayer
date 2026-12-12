@@ -70,7 +70,7 @@ match the signature is thrown away.
 Keys
 ----
 Space play/pause, Left/Right 10 s, Shift+Left/Right 60 s, Up/Down volume,
-M mute, F fullscreen, N/P next/previous video in the folder, S subtitles,
+M mute, G go to a time, F fullscreen, N/P next/previous video, S subtitles,
 A audio track, Tab show/hide the control bar. Full list: ... > Keyboard shortcuts.
 
 Uninstall

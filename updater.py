@@ -30,7 +30,7 @@ import time
 import urllib.request
 import zipfile
 
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 PRODUCT = "quiet-player"
 RELEASES_REPO = "danemoll-jpg/quiet-player-releases"
 CATALOG_URL = f"https://github.com/{RELEASES_REPO}/releases/latest/download/update-catalog.json"
