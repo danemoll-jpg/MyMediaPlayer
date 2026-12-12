@@ -56,6 +56,7 @@ SHORTCUTS = (
     ("← / →", f"Back / ahead {SKIP_SMALL} s"),
     ("Shift+← / →", f"Back / ahead {SKIP_LARGE} s"),
     ("Home", "Back to the start"),
+    ("G", "Go to a time (or click the time in the bar)"),
     (". / ,", "Next / previous frame (pauses)"),
     ("] / [", "Faster / slower"),
     ("Backspace", "Normal speed"),
@@ -92,12 +93,14 @@ if hasattr(os, "add_dll_directory"):
     os.add_dll_directory(_here)
 
 import mpv
-from PySide6.QtCore import QEvent, QLocale, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter
+from PySide6.QtCore import (QEvent, QLocale, QObject, QRegularExpression, Qt, QTimer,
+                            Signal)
+from PySide6.QtGui import (QColor, QIcon, QKeyEvent, QPainter,
+                           QRegularExpressionValidator)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog,
-                               QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox,
-                               QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
+                               QMessageBox, QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
 
 import default_player
 import updater
@@ -108,6 +111,21 @@ def fmt_time(t):
     t = int(t)
     h, m, s = t // 3600, t % 3600 // 60, t % 60
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+def parse_time(text):
+    """Seconds for a typed time, or None. Takes 1:23:45, 12:34, 12:34.5, 1h2m3s, and
+    plain digits read from the right (1234 is 12:34, 90 is 90 s), so no ':' is needed."""
+    text = text.strip().lower()
+    m = re.fullmatch(r"([0-9]{1,6})(\.[0-9]*)?", text)
+    if m:
+        n = int(m[1])
+        return n // 10000 * 3600 + n // 100 % 100 * 60 + n % 100 + float("0" + (m[2] or ""))
+    m = (re.fullmatch(r"(?:([0-9]+):)?([0-9]+):([0-9]+(?:\.[0-9]*)?)", text)
+         or re.fullmatch(r"(?:([0-9]+)h)? *(?:([0-9]+)m)? *(?:([0-9]+(?:\.[0-9]*)?)s)?", text))
+    if not text or not m:
+        return None
+    return int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + float(m[3] or 0)
 
 
 def norm_path(path):
@@ -255,6 +273,21 @@ class JumpSlider(QSlider):
         e.ignore()
 
 
+class TimeLabel(QLabel):
+    """The "position / length" text; a left-click asks for a time to go to."""
+
+    def __init__(self, on_click):
+        super().__init__("--:-- / --:--")
+        self._on_click = on_click
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Go to a time (G)")
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self._on_click()
+        e.accept()
+
+
 class VideoArea(QWidget):
     """Native host window for libmpv. Receives the mouse input for the video."""
 
@@ -329,7 +362,7 @@ class ControlBar(QWidget):
         self.seek.setRange(0, 1000)
         self.seek.setToolTip(f"Seek (←/→ {SKIP_SMALL}s, Shift for {SKIP_LARGE}s; "
                              f". and , step one frame)")
-        self.time = QLabel("--:-- / --:--")
+        self.time = TimeLabel(pw.go_to_time_dialog)
         self.vol_icon = btn(VOLUME_GLYPH, "Mute (M)", pw.toggle_mute)
         self.vol = JumpSlider(pw.set_volume)
         self.vol.setRange(0, 100)
@@ -520,6 +553,59 @@ class PlayerWindow(QMainWindow):
         self.mpv.command("seek", 0, "absolute+exact")
         self.indicate("Start", always=True)
 
+    def go_to_time_dialog(self):
+        """Ask for a time and jump there. Modal, so typing never reaches the player."""
+        if not (self.loaded and self.mpv.duration):
+            return
+        d = QDialog(self)
+        d.setWindowTitle("Go to time")
+        edit = QLineEdit()
+        edit.setPlaceholderText("12:34 or 1:23:45")
+        # Also keeps out the "g"s of a G key that is still held down.
+        edit.setValidator(QRegularExpressionValidator(
+            QRegularExpression("[0-9:.hmsHMS ]*"), edit))
+        hint = QLabel()
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        go = buttons.button(QDialogButtonBox.Ok)
+        go.setText("Go")
+
+        def target():
+            """(seconds or None, text for the hint line)"""
+            t, dur = parse_time(edit.text()), self.mpv.duration
+            if not edit.text().strip() or not dur:
+                return None, f"Video length {fmt_time(dur)}"
+            if t is None:
+                return None, "Type a time like 12:34 or 1:23:45"
+            if t >= dur:
+                return None, f"{fmt_time(t)} is past the end ({fmt_time(dur)})"
+            return t, f"Go to {fmt_time(t)}"
+
+        def update():
+            t, text = target()
+            hint.setText(text)
+            go.setEnabled(t is not None)
+
+        def accept():
+            t, _ = target()
+            if t is not None:
+                d.accept()
+                self.go_to_time(t)
+
+        edit.textChanged.connect(update)
+        buttons.accepted.connect(accept)
+        buttons.rejected.connect(d.reject)
+        update()
+        lay = QVBoxLayout(d)
+        for w in (edit, hint, buttons):
+            lay.addWidget(w)
+        d.setFixedWidth(280)
+        d.exec()
+        d.deleteLater()
+
+    def go_to_time(self, secs):
+        self.mpv.command("seek", secs, "absolute+exact")
+        self.indicate(fmt_time(secs))
+
     def cycle_track(self, kind):
         """kind is 'sub' or 'audio'. Subtitles cycle through 'off'; audio doesn't."""
         name = "Subs" if kind == "sub" else "Audio"
@@ -558,6 +644,7 @@ class PlayerWindow(QMainWindow):
         recent.addSeparator()
         recent.addAction("Clear list", self.clear_recent).setEnabled(bool(self._recent()))
         m.addSeparator()
+        m.addAction("Go to time…\tG", self.go_to_time_dialog).setEnabled(self.loaded)
         speed = m.addMenu(f"Speed ({fmt_speed(self.speed)})")
         for s in SPEEDS:
             label = fmt_speed(s) + ("  Normal\tBackspace" if s == 1.0 else "")
@@ -827,6 +914,8 @@ class PlayerWindow(QMainWindow):
             return ((lambda: self.isFullScreen() and self.showNormal()), False)
         if k == Qt.Key_Home and none:
             return (self.go_to_start, False)
+        if k == Qt.Key_G and none:
+            return (self.go_to_time_dialog, False)
         if k == Qt.Key_N and none:
             return ((lambda: self.step_file(1)), False)
         if k == Qt.Key_P and none:
