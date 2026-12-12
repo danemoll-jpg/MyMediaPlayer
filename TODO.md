@@ -407,10 +407,9 @@ the next round's plan.
   first opens. Owner confirmed this is what he wants. After launch, only the
   user changes its visibility.
 - **2026-12-03:** the ⋯ menu now has a Speed submenu (0.5×–2×, current one
-  ticked) and a Fullscreen / Exit fullscreen item. Not released yet: needs an
-  APP_VERSION bump + `release.py` when the owner asks.
+  ticked) and a Fullscreen / Exit fullscreen item. Released in 1.0.2.
 - **2026-12-12:** "Go to time" added: `G`, ⋯ → "Go to time…", or a click on
   the time in the bar opens a small box (12:34, 1:23:45, 1h2m3s, or plain
   digits read from the right: 1234 = 12:34). Times past the end are refused.
-  Tested from source with simulated Qt input, not the built exe. Not
-  released yet: needs an APP_VERSION bump + `release.py` when the owner asks.
+  Tested from source (simulated Qt input) and in the packaged exe. Released
+  in 1.0.3 (2026-12-12; downloaded ZIP matches the signed catalog).
