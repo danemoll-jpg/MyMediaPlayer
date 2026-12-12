@@ -418,4 +418,5 @@ the next round's plan.
   corner text is invisible with no file open and brief otherwise. The window
   shows checking, the new version with download %, then "installed when you
   close, there the next time you open". Automatic checks stay silent. Tested
-  from source with a fake updater. Not released yet (needs 1.0.4).
+  from source with a fake updater, and as a packaged 1.0.2 test build that
+  really downloaded 1.0.3 and swapped on close. Released in 1.0.4.
