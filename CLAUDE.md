@@ -33,7 +33,8 @@
   `--install` (no Qt in it); `release.py` builds, signs and publishes.
 - Updates are silent: automatic checks never show anything (no dialog, no
   corner text, never the bar). Only the ⋯ menu's "Check for updates"
-  reports, via the corner text. A staged update installs after the player
+  reports, in a small message window (not the corner text: mpv can't draw
+  that when no video is open). A staged update installs after the player
   closes, never while it runs.
 
 ## Commands

@@ -413,3 +413,9 @@ the next round's plan.
   digits read from the right: 1234 = 12:34). Times past the end are refused.
   Tested from source (simulated Qt input) and in the packaged exe. Released
   in 1.0.3 (2026-12-12; downloaded ZIP matches the signed catalog).
+- **2026-12-12:** "Check for updates" now reports in a message window (owner:
+  nothing seemed to happen, then the menu said an update was waiting). Cause:
+  corner text is invisible with no file open and brief otherwise. The window
+  shows checking, the new version with download %, then "installed when you
+  close, there the next time you open". Automatic checks stay silent. Tested
+  from source with a fake updater. Not released yet (needs 1.0.4).

@@ -232,7 +232,8 @@ class PositionStore:
 class UpdateEvents(QObject):
     """Carries the update thread's results over to the Qt thread."""
     found = Signal(str)                 # newer version, download starting
-    done = Signal(str, str, bool)       # kind ('ready', 'latest', 'manual', 'failed'), version, user
+    progress = Signal(int)              # download, percent
+    done = Signal(str, str)             # kind ('ready', 'latest', 'manual', 'failed'), version
 
 
 class MpvEvents(QObject):
@@ -460,8 +461,10 @@ class PlayerWindow(QMainWindow):
         self.update_busy = False       # a check / download is running
         self.update_user = False       # ... and the user asked for it
         self.update_found = None       # version being downloaded
+        self.update_box = None         # the message window, only while the user has it open
         self.update_events = UpdateEvents()
         self.update_events.found.connect(self.on_update_found)
+        self.update_events.progress.connect(self.on_update_progress)
         self.update_events.done.connect(self.on_update_done)
         if updater.can_self_update():
             threading.Thread(target=updater.cleanup_on_start, daemon=True).start()
@@ -657,10 +660,11 @@ class PlayerWindow(QMainWindow):
         m.addAction("Keyboard shortcuts…", self.show_shortcuts)
         staged = updater.staged_version() if updater.can_self_update() else None
         if staged and updater.is_newer(staged):
-            m.addAction(f"Update {staged} installs when you close").setEnabled(False)
+            m.addAction(f"Update {staged} installs when you close",
+                        lambda: self.show_update_box(self.update_ready_text(staged)))
         elif self.update_busy:
             m.addAction(f"Downloading update {self.update_found}…" if self.update_found
-                        else "Checking for updates…").setEnabled(False)
+                        else "Checking for updates…", lambda: self.check_updates(user=True))
         else:
             m.addAction(f"Check for updates (now {updater.APP_VERSION})",
                         lambda: self.check_updates(user=True))
@@ -697,40 +701,92 @@ class PlayerWindow(QMainWindow):
             self.check_updates(user=False)
 
     def check_updates(self, user):
+        if user:
+            self.update_user = True     # also takes over an automatic check already running
+            self.show_update_box(self.update_found_text() if self.update_busy and self.update_found
+                                 else "Checking for updates…")
         if self.update_busy:
             return
         self.update_busy, self.update_user, self.update_found = True, user, None
-        if user:
-            self.indicate("Checking for updates…", always=True, ms=FILE_INDICATOR_MS)
         ev = self.update_events
+        last = [None]
+
+        def progress(got, size):
+            pct = got * 100 // size
+            if pct != last[0]:
+                last[0] = pct
+                ev.progress.emit(pct)
 
         def work():
             try:
-                latest, staged = updater.check_and_stage(on_found=ev.found.emit)
+                latest, staged = updater.check_and_stage(progress=progress, on_found=ev.found.emit)
                 kind = "ready" if staged else ("manual" if updater.is_newer(latest) else "latest")
-                ev.done.emit(kind, latest, user)
+                ev.done.emit(kind, latest)
             except Exception as e:      # network, signature, disk: try again later
                 updater.log(f"check failed: {e!r}")
-                ev.done.emit("failed", "", user)
+                ev.done.emit("failed", "")
         threading.Thread(target=work, daemon=True).start()
+
+    def show_update_box(self, text):
+        """Message window for checks the user asked for. Not the corner text: mpv draws
+        that on the video, so it can't be seen when no file is open. Not modal: the
+        video stays usable during a download."""
+        if self.update_box is None:
+            d = QDialog(self)
+            d.setWindowTitle("Quiet Player update")
+            d.label = QLabel()
+            d.label.setWordWrap(True)
+            buttons = QDialogButtonBox(QDialogButtonBox.Ok)
+            buttons.accepted.connect(d.accept)
+            lay = QVBoxLayout(d)
+            lay.addWidget(d.label, 1)
+            lay.addWidget(buttons)
+            d.setFixedSize(380, 150)
+
+            def closed():
+                self.update_box = None
+                d.deleteLater()
+            d.finished.connect(closed)
+            self.update_box = d
+        self.update_box.label.setText(text)
+        self.update_box.show()
+        self.update_box.raise_()
+        self.update_box.activateWindow()
+
+    def update_found_text(self, pct=0):
+        step = "Unpacking…" if pct >= 100 else f"Downloading… {pct}%"
+        return (f"A new version is available: {self.update_found} "
+                f"(you have {updater.APP_VERSION}).\n\n{step}")
+
+    def update_ready_text(self, version):
+        return (f"Version {version} is ready (you have {updater.APP_VERSION}).\n\n"
+                "It will be installed when you close Quiet Player, so you'll have it "
+                "the next time you open it.")
 
     def on_update_found(self, version):
         self.update_found = version
-        if self.update_user:
-            self.indicate(f"Downloading update {version}…", always=True, ms=FILE_INDICATOR_MS)
+        self.on_update_progress(0)
 
-    def on_update_done(self, kind, version, user):
+    def on_update_progress(self, pct):
+        if self.update_box:
+            self.update_box.label.setText(self.update_found_text(pct))
+
+    def on_update_done(self, kind, version):
         self.update_busy = False
         if kind != "failed":
             self.settings["update_checked"] = int(time.time())
             save_settings(self.settings)
-        if not user:
+        if not self.update_user:
             return                      # automatic checks never show anything
-        text = {"ready": f"Update {version} installs when you close",
-                "latest": f"Up to date ({updater.APP_VERSION})",
-                "manual": f"Version {version} is out (this copy can't update itself)",
-                "failed": "Couldn't check for updates"}[kind]
-        self.indicate(text, always=True, ms=3000)
+        if self.update_box:
+            self.update_box.label.setText({
+                "ready": self.update_ready_text(version),
+                "latest": f"You have the latest version ({updater.APP_VERSION}).",
+                "manual": f"Version {version} is available, but this copy can't update itself.",
+                "failed": "Couldn't check for updates or download the new version. "
+                          "Check your internet connection and try again."}[kind])
+        elif kind == "ready":           # they closed the window while it downloaded
+            self.indicate(f"Update {version} installs when you close", always=True, ms=3000)
 
     # --- recent files -------------------------------------------------------
     def _recent(self):
